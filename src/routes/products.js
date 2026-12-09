@@ -4,15 +4,23 @@ import {
   getProductById,
   createProductHandler,
   updateProductHandler,
-  deleteProductHandler
+  deleteProductHandler,
+  restoreProductHandler
 } from '../controllers/productController.js';
+import {
+  validateCreate,
+  validateUpdate,
+  validateFilters,
+  handleValidationErrors
+} from '../validators/productValidator.js';
 
 const router = Router();
 
-router.get('/', getProducts);
+router.get('/', validateFilters, handleValidationErrors, getProducts);
 router.get('/:id', getProductById);
-router.post('/', createProductHandler);
-router.patch('/:id', updateProductHandler);
+router.post('/', validateCreate, handleValidationErrors, createProductHandler);
+router.patch('/:id', validateUpdate, handleValidationErrors, updateProductHandler);
 router.delete('/:id', deleteProductHandler);
+router.delete('/:id/restore', restoreProductHandler);
 
 export default router;

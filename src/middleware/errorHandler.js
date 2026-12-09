@@ -26,12 +26,20 @@ export function errorHandler(err, req, res, next) {
 
   const statusCode = err.statusCode || 500;
   const message = statusCode === 500 ? 'Internal server error' : err.message;
-  const code = statusCode === 500 ? 'INTERNAL_ERROR' : (err.code || 'ERROR');
+  let code = err.code;
 
-  res.status(statusCode).json(createResponse(false, null, {
-    message,
-    code
-  }));
+  if (!code) {
+    if (statusCode === 409) code = 'CONFLICT';
+    else if (statusCode === 400) code = 'VALIDATION_ERROR';
+    else if (statusCode === 404) code = 'NOT_FOUND';
+    else if (statusCode === 500) code = 'INTERNAL_ERROR';
+    else code = 'ERROR';
+  }
+
+  const errorResponse = { message, code };
+  if (err.details) errorResponse.details = err.details;
+
+  res.status(statusCode).json(createResponse(false, null, errorResponse));
 }
 
 export function notFoundHandler(req, res) {
