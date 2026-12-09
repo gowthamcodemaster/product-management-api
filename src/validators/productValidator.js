@@ -1,0 +1,109 @@
+import { body, query, param, validationResult } from 'express-validator';
+import { VALID_CATEGORIES, VALID_STATUSES } from '../constants/product.js';
+
+const nameValidator = body('name')
+  .optional({ nullable: false })
+  .trim()
+  .notEmpty()
+  .withMessage('name must be a non-empty string');
+
+const skuValidator = body('sku')
+  .optional({ nullable: false })
+  .trim()
+  .notEmpty()
+  .withMessage('sku must be a non-empty string');
+
+const categoryValidator = body('category')
+  .optional()
+  .isIn(VALID_CATEGORIES)
+  .withMessage(`category must be one of: ${VALID_CATEGORIES.join(', ')}`);
+
+const priceValidator = body('price')
+  .optional()
+  .isFloat({ gt: 0 })
+  .withMessage('price must be a positive number')
+  .custom((value) => {
+    const str = String(value);
+    if (str.includes('.') && str.split('.')[1].length > 2) {
+      throw new Error('price must have up to 2 decimal places');
+    }
+    return true;
+  });
+
+const stockValidator = body('stock')
+  .optional()
+  .isInt({ min: 0 })
+  .withMessage('stock must be a non-negative integer');
+
+const statusValidator = body('status')
+  .optional()
+  .isIn(VALID_STATUSES)
+  .withMessage(`status must be one of: ${VALID_STATUSES.join(', ')}`);
+
+export const validateCreate = [
+  body('name')
+    .trim()
+    .notEmpty()
+    .withMessage('name is required and must be a non-empty string'),
+  body('sku')
+    .trim()
+    .notEmpty()
+    .withMessage('sku is required and must be a non-empty string'),
+  categoryValidator,
+  priceValidator,
+  stockValidator,
+  statusValidator,
+];
+
+export const validateUpdate = [
+  nameValidator,
+  skuValidator,
+  categoryValidator,
+  priceValidator,
+  stockValidator,
+  statusValidator,
+];
+
+export const validateFilters = [
+  query('category')
+    .optional()
+    .isIn(VALID_CATEGORIES)
+    .withMessage(`category must be one of: ${VALID_CATEGORIES.join(', ')}`),
+  query('status')
+    .optional()
+    .isIn(VALID_STATUSES)
+    .withMessage(`status must be one of: ${VALID_STATUSES.join(', ')}`),
+  query('minPrice')
+    .optional()
+    .isFloat({ gt: 0 })
+    .withMessage('minPrice must be a positive number'),
+  query('maxPrice')
+    .optional()
+    .isFloat({ gt: 0 })
+    .withMessage('maxPrice must be a positive number'),
+  query('search')
+    .optional()
+    .isString()
+    .withMessage('search must be a string'),
+  query('inStock')
+    .optional()
+    .isIn(['true', 'false'])
+    .withMessage('inStock must be true or false'),
+];
+
+export function handleValidationErrors(req, res, next) {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    const details = errors.array().map((err) => err.msg);
+    return res.status(400).json({
+      success: false,
+      data: null,
+      error: {
+        message: 'Validation failed',
+        code: 'VALIDATION_ERROR',
+        details,
+      },
+    });
+  }
+  next();
+}

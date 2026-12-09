@@ -1,11 +1,7 @@
-import {
-  createProduct,
-  findAll,
-  findById,
-  findBySku,
-  updateProduct,
-  deleteProduct
-} from '../models/product.js';
+import { ProductStore, parseFilters } from '../models/ProductStore.js';
+import { catchAsync } from '../middleware/catchAsync.js';
+
+const store = new ProductStore();
 
 function createResponse(success, data, error = null) {
   const response = { success, data };
@@ -15,98 +11,79 @@ function createResponse(success, data, error = null) {
   return response;
 }
 
-export async function getProducts(req, res, next) {
-  try {
-    const filters = {
-      category: req.query.category,
-      status: req.query.status,
-      minPrice: req.query.minPrice ? Number(req.query.minPrice) : undefined,
-      maxPrice: req.query.maxPrice ? Number(req.query.maxPrice) : undefined,
-      search: req.query.search
-    };
+const getProducts = catchAsync(async (req, res) => {
+  const filters = parseFilters(req.query);
+  const products = store.findAll(filters);
+  res.json(createResponse(true, products));
+});
 
-    Object.keys(filters).forEach(key => filters[key] === undefined && delete filters[key]);
+const getProductById = catchAsync(async (req, res) => {
+  const { id } = req.params;
+  const product = store.findById(id);
 
-    const products = findAll(filters);
-    res.json(createResponse(true, products));
-  } catch (err) {
-    next(err);
+  if (!product) {
+    return res.status(404).json(createResponse(false, null, {
+      message: 'Product not found',
+      code: 'NOT_FOUND'
+    }));
   }
-}
 
-export async function getProductById(req, res, next) {
-  try {
-    const { id } = req.params;
-    const product = findById(id);
+  res.json(createResponse(true, product));
+});
 
-    if (!product) {
-      return res.status(404).json(createResponse(false, null, {
-        message: 'Product not found',
-        code: 'NOT_FOUND'
-      }));
-    }
+const createProductHandler = catchAsync(async (req, res) => {
+  const product = store.create(req.body);
+  res.status(201).json(createResponse(true, product));
+});
 
-    res.json(createResponse(true, product));
-  } catch (err) {
-    next(err);
+const updateProductHandler = catchAsync(async (req, res) => {
+  const { id } = req.params;
+  const product = store.update(id, req.body);
+
+  if (!product) {
+    return res.status(404).json(createResponse(false, null, {
+      message: 'Product not found',
+      code: 'NOT_FOUND'
+    }));
   }
-}
 
-export async function createProductHandler(req, res, next) {
-  try {
-    const product = createProduct(req.body);
-    res.status(201).json(createResponse(true, product));
-  } catch (err) {
-    if (err.statusCode === 400 || err.statusCode === 409) {
-      return res.status(err.statusCode).json(createResponse(false, null, {
-        message: err.message,
-        code: err.statusCode === 409 ? 'CONFLICT' : 'VALIDATION_ERROR',
-        details: err.details
-      }));
-    }
-    next(err);
+  res.json(createResponse(true, product));
+});
+
+const deleteProductHandler = catchAsync(async (req, res) => {
+  const { id } = req.params;
+  const deleted = store.delete(id);
+
+  if (!deleted) {
+    return res.status(404).json(createResponse(false, null, {
+      message: 'Product not found',
+      code: 'NOT_FOUND'
+    }));
   }
-}
 
-export async function updateProductHandler(req, res, next) {
-  try {
-    const { id } = req.params;
-    const product = updateProduct(id, req.body);
+  res.json(createResponse(true, { message: 'Product deleted successfully' }));
+});
 
-    if (!product) {
-      return res.status(404).json(createResponse(false, null, {
-        message: 'Product not found',
-        code: 'NOT_FOUND'
-      }));
-    }
+const restoreProductHandler = catchAsync(async (req, res) => {
+  const { id } = req.params;
+  const restored = store.restore(id);
 
-    res.json(createResponse(true, product));
-  } catch (err) {
-    if (err.statusCode === 400 || err.statusCode === 409) {
-      return res.status(err.statusCode).json(createResponse(false, null, {
-        message: err.message,
-        code: err.statusCode === 409 ? 'CONFLICT' : 'VALIDATION_ERROR',
-        details: err.details
-      }));
-    }
-    next(err);
+  if (!restored) {
+    return res.status(404).json(createResponse(false, null, {
+      message: 'Product not found',
+      code: 'NOT_FOUND'
+    }));
   }
-}
 
-export async function deleteProductHandler(req, res, next) {
-  try {
-    const { id } = req.params;
-    const deleted = deleteProduct(id);
+  res.json(createResponse(true, { message: 'Product restored successfully' }));
+});
 
-    if (!deleted) {
-      return res.status(404).json(createResponse(false, null, {
-        message: 'Product not found',
-        code: 'NOT_FOUND'
-      }));
-    }
-
-    res.json(createResponse(true, { message: 'Product deleted successfully' }));
-  } catch (err) {
-    next(err);
-  }
-}
+export {
+  getProducts,
+  getProductById,
+  createProductHandler,
+  updateProductHandler,
+  deleteProductHandler,
+  restoreProductHandler,
+  store
+};
