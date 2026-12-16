@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "product-api": {
+      "type": "stdio",
+      "command": "/tmp/node-v18.20.4-linux-x64/bin/node",
+      "args": ["/home/student/product-mcp-server/src/index.js"],
+      "cwd": "/home/student/product-mcp-server/src",
+      "env": {
+        "PRODUCT_API_URL": "http://localhost:3000",
+        "PRODUCT_API_DIR": "../product-management-api"
+      }
+    }
+  }
+}
