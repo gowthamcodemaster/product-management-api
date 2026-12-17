@@ -13,7 +13,8 @@ import {
   validateUpdate,
   validateFilters,
   validateBulkCreate,
-  handleValidationErrors
+  handleValidationErrors,
+  handleBulkValidationErrors
 } from '../validators/productValidator.js';
 
 const router = Router();
@@ -21,7 +22,7 @@ const router = Router();
 router.get('/', validateFilters, handleValidationErrors, getProducts);
 router.get('/:id', getProductById);
 router.post('/', validateCreate, handleValidationErrors, createProductHandler);
-router.post('/bulk', validateBulkCreate, handleValidationErrors, createBulkHandler);
+router.post('/bulk', validateBulkCreate, handleBulkValidationErrors, createBulkHandler);
 router.patch('/:id', validateUpdate, handleValidationErrors, updateProductHandler);
 router.delete('/:id', deleteProductHandler);
 router.delete('/:id/restore', restoreProductHandler);

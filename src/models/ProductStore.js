@@ -5,6 +5,9 @@ import {
   DEFAULT_CATEGORY,
   DEFAULT_STATUS
 } from '../constants/product.js';
+import { hasMaxTwoDecimals } from '../utils/validation.js';
+
+const SKU_PATTERN = /^[A-Z0-9-]{3,20}$/;
 
 //conversion and validation functions
 const toNumber = (value) => {
@@ -33,13 +36,6 @@ const trimIfString = (value) => {
   return trimmed === '' ? undefined : trimmed;
 };
 
-const hasMaxTwoDecimals = (value) => {
-  const str = value.toFixed(10).replace(/\.?0+$/, '');
-  const decimalIndex = str.indexOf('.');
-  if (decimalIndex === -1) return true;
-  return str.length - decimalIndex - 1 <= 2;
-};
-
 const toPublicProduct = (product) => {
   const { archivedAt, ...publicProduct } = product;
   return publicProduct;
@@ -49,23 +45,41 @@ function validateProduct(data, isUpdate = false) {
   const errors = [];
 
   if (!isUpdate) {
-    if (!data.name) errors.push('name is required and must be a non-empty string');
-    if (!data.sku) errors.push('sku is required and must be a non-empty string');
+    if (!data.name || typeof data.name !== 'string' || !data.name.trim()) {
+      errors.push('name is required and must be a non-empty string');
+    }
+    if (!data.sku || typeof data.sku !== 'string' || !data.sku.trim()) {
+      errors.push('sku is required and must be a non-empty string');
+    } else if (!SKU_PATTERN.test(data.sku.trim())) {
+      errors.push('sku must be 3-20 uppercase alphanumeric characters with hyphens only');
+    }
+    if (typeof data.price !== 'number' || data.price <= 0) {
+      errors.push('price is required and must be a positive number');
+    } else if (!hasMaxTwoDecimals(data.price)) {
+      errors.push('price must have up to 2 decimal places');
+    }
   } else {
-    if (data.name !== undefined && !data.name) errors.push('name must be a non-empty string');
-    if (data.sku !== undefined && !data.sku) errors.push('sku must be a non-empty string');
+    if (data.name !== undefined && (!data.name || typeof data.name !== 'string' || !data.name.trim())) {
+      errors.push('name must be a non-empty string');
+    }
+    if (data.sku !== undefined) {
+      if (!data.sku || typeof data.sku !== 'string' || !data.sku.trim()) {
+        errors.push('sku must be a non-empty string');
+      } else if (!SKU_PATTERN.test(data.sku.trim())) {
+        errors.push('sku must be 3-20 uppercase alphanumeric characters with hyphens only');
+      }
+    }
+    if (data.price !== undefined) {
+      if (typeof data.price !== 'number' || data.price <= 0) {
+        errors.push('price must be a positive number');
+      } else if (!hasMaxTwoDecimals(data.price)) {
+        errors.push('price must have up to 2 decimal places');
+      }
+    }
   }
 
   if (data.category !== undefined && !VALID_CATEGORIES.includes(data.category)) {
     errors.push(`category must be one of: ${VALID_CATEGORIES.join(', ')}`);
-  }
-
-  if (data.price !== undefined) {
-    if (typeof data.price !== 'number' || data.price <= 0) {
-      errors.push('price must be a positive number');
-    } else if (!hasMaxTwoDecimals(data.price)) {
-      errors.push('price must have up to 2 decimal places');
-    }
   }
 
   if (data.stock !== undefined) {
@@ -80,7 +94,13 @@ function validateProduct(data, isUpdate = false) {
 
   return errors;
 }
-//id creation and patch application
+
+/**
+ * Applies a partial update to a product, preserving immutable fields.
+ * @param {Object} product - The existing product
+ * @param {Object} patch - The partial update data
+ * @returns {Object} Updated product with merged fields
+ */
 function applyPatch(product, patch) {
   const trimmedName = trimIfString(patch.name);
   const trimmedSku = trimIfString(patch.sku);
@@ -90,9 +110,9 @@ function applyPatch(product, patch) {
   const sku = patch.sku !== undefined ? (trimmedSku !== undefined ? trimmedSku : product.sku) : product.sku;
   const description = patch.description !== undefined ? (trimmedDescription !== undefined ? trimmedDescription : '') : product.description;
 
+  // Explicitly pick only known product fields to prevent mass assignment
   return {
     ...product,
-    ...patch,
     name,
     sku,
     description,
@@ -102,9 +122,16 @@ function applyPatch(product, patch) {
     stock: patch.stock !== undefined ? patch.stock : product.stock,
     category: patch.category !== undefined ? patch.category : product.category,
     status: patch.status !== undefined ? patch.status : product.status,
+    archivedAt: product.archivedAt,
   };
 }
 
+/**
+ * Creates a new product in the store.
+ * @param {Object} data - Product data (already validated by middleware)
+ * @returns {Object} Created product
+ * @throws {Error} With statusCode 409 if SKU exists, 422 if validation fails
+ */
 export class ProductStore {
   constructor() {
     this._products = new Map();
@@ -162,13 +189,12 @@ export class ProductStore {
   }
 
   //CRUD operations
-  
 
   create(data) {
-    const errors = validateProduct(data);
+    const errors = validateProduct(data, false);
     if (errors.length > 0) {
       const error = new Error('Validation failed');
-      error.statusCode = 400;
+      error.statusCode = 422;
       error.details = errors;
       throw error;
     }
@@ -223,7 +249,7 @@ export class ProductStore {
       .filter(p => p && p.archivedAt === null);
 
     if (filters.minPrice !== undefined) {
-      result = result.filter(p => p.price >= filters.minPrice);
+      result = result.filter(p => p.price > filters.minPrice);
     }
     if (filters.maxPrice !== undefined) {
       result = result.filter(p => p.price <= filters.maxPrice);
@@ -263,7 +289,7 @@ export class ProductStore {
     const errors = validateProduct(patch, true);
     if (errors.length > 0) {
       const error = new Error('Validation failed');
-      error.statusCode = 400;
+      error.statusCode = 422;
       error.details = errors;
       throw error;
     }
@@ -319,9 +345,20 @@ export class ProductStore {
     return true;
   }
 
+  /**
+   * Creates multiple products atomically.
+   * @param {Array<Object>} productsData - Array of product data (structural validation done by middleware; per-item validation done here)
+   * @returns {Array<Object>} Array of created products
+   * @throws {Error} With statusCode 400 for structural errors, 422 for validation/business rule errors
+   */
   createBulk(productsData) {
     if (!Array.isArray(productsData) || productsData.length === 0) {
       const error = new Error('products must be a non-empty array');
+      error.statusCode = 400;
+      throw error;
+    }
+    if (productsData.length > 100) {
+      const error = new Error('batch size exceeds maximum of 100 products');
       error.statusCode = 400;
       throw error;
     }
@@ -331,13 +368,21 @@ export class ProductStore {
 
     for (let i = 0; i < productsData.length; i++) {
       const data = productsData[i];
-      const errors = validateProduct(data);
-      if (errors.length > 0) {
-        allErrors.push({ index: i, errors });
+
+      // Guard: each item must be a plain object
+      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        allErrors.push({ index: i, errors: ['each product must be an object'] });
+        continue;
       }
 
-      const sku = data.sku?.trim();
-      if (sku) {
+      // Reuse validateProduct for field validation (defense in depth)
+      const errors = validateProduct(data, false);
+
+      if (errors.length > 0) {
+        allErrors.push({ index: i, errors });
+      } else {
+        // Only process SKU checks if field validation passed
+        const sku = data.sku.trim();
         if (skusInBatch.has(sku)) {
           allErrors.push({ index: i, errors: [`duplicate SKU in batch: ${sku}`] });
         }
@@ -350,23 +395,24 @@ export class ProductStore {
 
     if (allErrors.length > 0) {
       const error = new Error('Validation failed');
-      error.statusCode = 400;
+      error.statusCode = 422;
       error.details = allErrors.map(e => `Product at index ${e.index}: ${e.errors.join(', ')}`);
       throw error;
     }
 
     const createdProducts = [];
     for (const data of productsData) {
-      const sku = data.sku.trim();
+      // Explicitly pick only allowed fields to prevent mass assignment
+      const { name, sku, description, category, price, stock, status } = data;
       const product = {
         id: uuidv4(),
-        name: data.name.trim(),
-        sku,
-        description: (data.description && typeof data.description === 'string') ? data.description.trim() : '',
-        category: data.category !== undefined ? data.category : DEFAULT_CATEGORY,
-        price: data.price,
-        stock: data.stock !== undefined ? data.stock : 0,
-        status: data.status !== undefined ? data.status : DEFAULT_STATUS,
+        name: name.trim(),
+        sku: sku.trim(),
+        description: (description && typeof description === 'string') ? description.trim() : '',
+        category: category !== undefined ? category : DEFAULT_CATEGORY,
+        price,
+        stock: stock !== undefined ? stock : 0,
+        status: status !== undefined ? status : DEFAULT_STATUS,
         createdAt: new Date(),
         archivedAt: null
       };

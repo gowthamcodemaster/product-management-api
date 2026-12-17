@@ -16,24 +16,15 @@ export function errorHandler(err, req, res, next) {
     }));
   }
 
-  if (err.name === 'ValidationError') {
-    return res.status(400).json(createResponse(false, null, {
-      message: err.message,
-      code: 'VALIDATION_ERROR',
-      details: err.details
-    }));
-  }
-
   const statusCode = err.statusCode || 500;
   const message = statusCode === 500 ? 'Internal server error' : err.message;
   let code = err.code;
 
   if (!code) {
     if (statusCode === 409) code = 'CONFLICT';
-    else if (statusCode === 400) code = 'VALIDATION_ERROR';
     else if (statusCode === 404) code = 'NOT_FOUND';
     else if (statusCode === 500) code = 'INTERNAL_ERROR';
-    else code = 'ERROR';
+    else code = 'VALIDATION_ERROR';
   }
 
   const errorResponse = { message, code };

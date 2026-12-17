@@ -1,7 +1,7 @@
 import { ProductStore, parseFilters } from '../models/ProductStore.js';
 import { catchAsync } from '../middleware/catchAsync.js';
 
-const store = new ProductStore();
+export const store = new ProductStore();
 
 /** Allowed fields for product creation */
 const CREATE_FIELDS = ['name', 'sku', 'description', 'category', 'price', 'stock', 'status'];
@@ -77,8 +77,9 @@ const createProductHandler = catchAsync(async (req, res) => {
  * @returns {Promise<void>}
  */
 const createBulkHandler = catchAsync(async (req, res) => {
-  const products = store.createBulk(req.body.products);
-  res.status(201).json(createResponse(true, { products, count: products.length }));
+  const { products } = req.body;
+  const createdProducts = store.createBulk(products);
+  res.status(201).json(createResponse(true, { created: createdProducts.length, products: createdProducts }));
 });
 
 /**
