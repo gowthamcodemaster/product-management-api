@@ -1,6 +1,8 @@
 import { body, query, param, validationResult } from 'express-validator';
 import { VALID_CATEGORIES, VALID_STATUSES } from '../constants/product.js';
 
+const SKU_PATTERN = /^[A-Z0-9-]{3,20}$/;
+
 const nameValidator = body('name')
   .optional({ nullable: false })
   .trim()
@@ -11,7 +13,9 @@ const skuValidator = body('sku')
   .optional({ nullable: false })
   .trim()
   .notEmpty()
-  .withMessage('sku must be a non-empty string');
+  .withMessage('sku must be a non-empty string')
+  .matches(SKU_PATTERN)
+  .withMessage('sku must be 3-20 uppercase alphanumeric characters with hyphens only');
 
 const categoryValidator = body('category')
   .optional()
@@ -48,7 +52,9 @@ export const validateCreate = [
   body('sku')
     .trim()
     .notEmpty()
-    .withMessage('sku is required and must be a non-empty string'),
+    .withMessage('sku is required and must be a non-empty string')
+    .matches(SKU_PATTERN)
+    .withMessage('sku must be 3-20 uppercase alphanumeric characters with hyphens only'),
   categoryValidator,
   priceValidator,
   stockValidator,
@@ -98,6 +104,8 @@ const validateProductItem = (item, index) => {
   }
   if (!item.sku || typeof item.sku !== 'string' || !item.sku.trim()) {
     errors.push(`Product at index ${index}: sku is required and must be a non-empty string`);
+  } else if (!SKU_PATTERN.test(item.sku.trim())) {
+    errors.push(`Product at index ${index}: sku must be 3-20 uppercase alphanumeric characters with hyphens only`);
   }
   if (item.category !== undefined && !VALID_CATEGORIES.includes(item.category)) {
     errors.push(`Product at index ${index}: category must be one of: ${VALID_CATEGORIES.join(', ')}`);
