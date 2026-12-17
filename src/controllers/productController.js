@@ -36,6 +36,11 @@ const createProductHandler = catchAsync(async (req, res) => {
   res.status(201).json(createResponse(true, product));
 });
 
+const createBulkHandler = catchAsync(async (req, res) => {
+  const products = store.createBulk(req.body.products);
+  res.status(201).json(createResponse(true, { products, count: products.length }));
+});
+
 const updateProductHandler = catchAsync(async (req, res) => {
   const { id } = req.params;
   const product = store.update(id, req.body);
@@ -82,6 +87,7 @@ export {
   getProducts,
   getProductById,
   createProductHandler,
+  createBulkHandler,
   updateProductHandler,
   deleteProductHandler,
   restoreProductHandler,

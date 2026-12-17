@@ -1,0 +1,395 @@
+openapi: 3.1.0
+info:
+  title: Product Management API
+  version: 1.0.0
+  description: REST API for an internal product catalogue with search, filtering, and soft-archive support.
+servers:
+  - url: http://localhost:3000
+    description: Development server
+
+paths:
+  /products:
+    get:
+      summary: List products
+      description: |
+        Retrieve a list of active (non-archived) products with optional filtering.
+        Supports filtering by category, status, price range, text search, and stock availability.
+      operationId: getProducts
+      tags:
+        - Products
+      parameters:
+        - name: category
+          in: query
+          description: Filter by product category
+          schema:
+            type: string
+            enum: [electronics, clothing, food, books, other]
+        - name: status
+          in: query
+          description: Filter by product status
+          schema:
+            type: string
+            enum: [active, inactive, discontinued]
+        - name: minPrice
+          in: query
+          description: Minimum price (exclusive)
+          schema:
+            type: number
+            format: float
+            minimum: 0
+            exclusiveMinimum: true
+        - name: maxPrice
+          in: query
+          description: Maximum price (inclusive)
+          schema:
+            type: number
+            format: float
+            minimum: 0
+        - name: search
+          in: query
+          description: Search term matched against name, SKU, and description
+          schema:
+            type: string
+        - name: inStock
+          in: query
+          description: Filter by stock availability
+          schema:
+            type: string
+            enum: ['true', 'false']
+      responses:
+        '200':
+          description: Successful response with product list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductListResponse'
+        '400':
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    post:
+      summary: Create a product
+      description: Create a new product in the catalogue. Returns the created product with generated ID and timestamp.
+      operationId: createProduct
+      tags:
+        - Products
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductCreateRequest'
+      responses:
+        '201':
+          description: Product created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductResponse'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: SKU already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Unprocessable entity (validation failed)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /products/{id}:
+    get:
+      summary: Get a product by ID
+      description: Retrieve a single active product by its UUID.
+      operationId: getProductById
+      tags:
+        - Products
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Product UUID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Product found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductResponse'
+        '404':
+          description: Product not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    patch:
+      summary: Update a product
+      description: Partially update a product. Fields not provided remain unchanged. Cannot modify id, createdAt, or archivedAt.
+      operationId: updateProduct
+      tags:
+        - Products
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Product UUID
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductUpdateRequest'
+      responses:
+        '200':
+          description: Product updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductResponse'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Product not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: SKU already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Unprocessable entity (validation failed)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    delete:
+      summary: Delete (soft-archive) a product
+      description: |
+        Soft-delete a product by setting its archivedAt timestamp.
+        The product is hidden from normal listings but can be restored.
+      operationId: deleteProduct
+      tags:
+        - Products
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Product UUID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Product deleted successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteResponse'
+        '404':
+          description: Product not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /products/{id}/restore:
+    delete:
+      summary: Restore an archived product
+      description: Restore a previously soft-deleted product by clearing its archivedAt timestamp.
+      operationId: restoreProduct
+      tags:
+        - Products
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Product UUID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Product restored successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteResponse'
+        '404':
+          description: Product not found or not archived
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  schemas:
+    # --- Product schemas ---
+    ProductBase:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 150
+          description: Product name
+          example: "Gaming Laptop Pro"
+        sku:
+          type: string
+          pattern: '^[A-Z0-9-]{3,20}$'
+          description: Stock Keeping Unit (uppercase alphanumeric with hyphens)
+          example: "LAPTOP-001"
+        description:
+          type: string
+          description: Product description
+          example: "High-performance gaming laptop with RTX 4080, 32GB RAM, 1TB SSD"
+        category:
+          type: string
+          enum: [electronics, clothing, food, books, other]
+          description: Product category
+          example: "electronics"
+        price:
+          type: number
+          format: float
+          minimum: 0
+          exclusiveMinimum: true
+          description: Price in USD (positive, max 2 decimal places)
+          example: 1899.99
+        stock:
+          type: integer
+          minimum: 0
+          description: Available stock quantity
+          example: 15
+        status:
+          type: string
+          enum: [active, inactive, discontinued]
+          description: Product status
+          example: "active"
+
+    ProductCreateRequest:
+      allOf:
+        - $ref: '#/components/schemas/ProductBase'
+        - type: object
+          required: [name, sku]
+          properties:
+            category:
+              default: "other"
+            status:
+              default: "active"
+            stock:
+              default: 0
+
+    ProductUpdateRequest:
+      allOf:
+        - $ref: '#/components/schemas/ProductBase'
+        - type: object
+          properties: {}
+
+    Product:
+      allOf:
+        - $ref: '#/components/schemas/ProductBase'
+        - type: object
+          required: [id, name, sku, description, category, price, stock, status, createdAt]
+          properties:
+            id:
+              type: string
+              format: uuid
+              description: Unique product identifier
+              example: "ed330e49-1844-44c8-aaea-4bf5a56ba29e"
+            createdAt:
+              type: string
+              format: date-time
+              description: Creation timestamp (ISO 8601)
+              example: "2026-12-14T06:16:36.531Z"
+
+    # --- Response envelopes ---
+    ProductResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+          const: true
+        data:
+          $ref: '#/components/schemas/Product'
+
+    ProductListResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+          const: true
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Product'
+
+    DeleteResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+          const: true
+        data:
+          type: object
+          required: [message]
+          properties:
+            message:
+              type: string
+              example: "Product deleted successfully"
+
+    ErrorResponse:
+      type: object
+      required: [success, data, error]
+      properties:
+        success:
+          type: boolean
+          const: false
+        data:
+          type: null
+        error:
+          type: object
+          required: [message, code]
+          properties:
+            message:
+              type: string
+              description: Human-readable error message
+            code:
+              type: string
+              description: Machine-readable error code
+              enum: [VALIDATION_ERROR, NOT_FOUND, CONFLICT]
+            details:
+              type: array
+              items:
+                type: string
+              description: Detailed validation error messages (when code is VALIDATION_ERROR)
+
+  securitySchemes: {}

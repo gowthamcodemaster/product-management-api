@@ -6,6 +6,7 @@ import {
   DEFAULT_STATUS
 } from '../constants/product.js';
 
+//conversion and validation functions
 const toNumber = (value) => {
   if (value === undefined || value === null || value === '') return undefined;
   const n = Number(value);
@@ -37,6 +38,11 @@ const hasMaxTwoDecimals = (value) => {
   const decimalIndex = str.indexOf('.');
   if (decimalIndex === -1) return true;
   return str.length - decimalIndex - 1 <= 2;
+};
+
+const toPublicProduct = (product) => {
+  const { archivedAt, ...publicProduct } = product;
+  return publicProduct;
 };
 
 function validateProduct(data, isUpdate = false) {
@@ -74,7 +80,7 @@ function validateProduct(data, isUpdate = false) {
 
   return errors;
 }
-
+//id creation and patch application
 function applyPatch(product, patch) {
   const trimmedName = trimIfString(patch.name);
   const trimmedSku = trimIfString(patch.sku);
@@ -103,7 +109,60 @@ export class ProductStore {
   constructor() {
     this._products = new Map();
     this._skuIndex = new Map();
+    this._categoryIndex = new Map();
+    this._statusIndex = new Map();
   }
+
+  _addToIndexes(product) {
+    this._addToCategoryIndex(product);
+    this._addToStatusIndex(product);
+  }
+
+  _removeFromIndexes(product) {
+    this._removeFromCategoryIndex(product);
+    this._removeFromStatusIndex(product);
+  }
+
+  _addToCategoryIndex(product) {
+    const categorySet = this._categoryIndex.get(product.category);
+    if (categorySet) {
+      categorySet.add(product.id);
+    } else {
+      this._categoryIndex.set(product.category, new Set([product.id]));
+    }
+  }
+
+  _removeFromCategoryIndex(product) {
+    const categorySet = this._categoryIndex.get(product.category);
+    if (categorySet) {
+      categorySet.delete(product.id);
+      if (categorySet.size === 0) {
+        this._categoryIndex.delete(product.category);
+      }
+    }
+  }
+
+  _addToStatusIndex(product) {
+    const statusSet = this._statusIndex.get(product.status);
+    if (statusSet) {
+      statusSet.add(product.id);
+    } else {
+      this._statusIndex.set(product.status, new Set([product.id]));
+    }
+  }
+
+  _removeFromStatusIndex(product) {
+    const statusSet = this._statusIndex.get(product.status);
+    if (statusSet) {
+      statusSet.delete(product.id);
+      if (statusSet.size === 0) {
+        this._statusIndex.delete(product.status);
+      }
+    }
+  }
+
+  //CRUD operations
+  
 
   create(data) {
     const errors = validateProduct(data);
@@ -136,18 +195,33 @@ export class ProductStore {
 
     this._products.set(product.id, product);
     this._skuIndex.set(product.sku, product.id);
-    return { ...product };
+    this._addToIndexes(product);
+    return toPublicProduct(product);
   }
 
   findAll(filters = {}) {
-    let result = Array.from(this._products.values()).filter(p => p.archivedAt === null);
+    let candidateIds;
 
-    if (filters.category) {
-      result = result.filter(p => p.category === filters.category);
+    if (filters.category && filters.status) {
+      const categoryIds = this._categoryIndex.get(filters.category) || new Set();
+      const statusIds = this._statusIndex.get(filters.status) || new Set();
+      candidateIds = new Set([...categoryIds].filter(id => statusIds.has(id)));
+    } else if (filters.category) {
+      candidateIds = this._categoryIndex.get(filters.category) || new Set();
+    } else if (filters.status) {
+      candidateIds = this._statusIndex.get(filters.status) || new Set();
+    } else {
+      candidateIds = new Set(
+        Array.from(this._products.values())
+          .filter(p => p.archivedAt === null)
+          .map(p => p.id)
+      );
     }
-    if (filters.status) {
-      result = result.filter(p => p.status === filters.status);
-    }
+
+    let result = Array.from(candidateIds)
+      .map(id => this._products.get(id))
+      .filter(p => p && p.archivedAt === null);
+
     if (filters.minPrice !== undefined) {
       result = result.filter(p => p.price >= filters.minPrice);
     }
@@ -166,20 +240,20 @@ export class ProductStore {
       result = result.filter(p => filters.inStock ? p.stock > 0 : p.stock === 0);
     }
 
-    return result.map(p => ({ ...p }));
+    return result.map(p => toPublicProduct(p));
   }
 
   findById(id) {
     const product = this._products.get(id);
     if (!product || product.archivedAt !== null) return null;
-    return { ...product };
+    return toPublicProduct(product);
   }
 
   findBySku(sku) {
     const id = this._skuIndex.get(sku.trim());
     if (!id) return null;
     const product = this._products.get(id);
-    return product ? { ...product } : null;
+    return product ? toPublicProduct(product) : null;
   }
 
   update(id, patch) {
@@ -204,6 +278,9 @@ export class ProductStore {
       }
     }
 
+    const categoryChanged = patch.category !== undefined && patch.category !== product.category;
+    const statusChanged = patch.status !== undefined && patch.status !== product.status;
+
     const updated = applyPatch(product, patch);
     this._products.set(id, updated);
 
@@ -212,12 +289,22 @@ export class ProductStore {
       this._skuIndex.set(updated.sku, id);
     }
 
-    return { ...updated };
+    if (categoryChanged) {
+      this._removeFromCategoryIndex(product);
+      this._addToCategoryIndex(updated);
+    }
+    if (statusChanged) {
+      this._removeFromStatusIndex(product);
+      this._addToStatusIndex(updated);
+    }
+
+    return toPublicProduct(updated);
   }
 
   delete(id) {
     const product = this._products.get(id);
     if (!product || product.archivedAt !== null) return false;
+    this._removeFromIndexes(product);
     product.archivedAt = new Date();
     this._products.set(id, product);
     return true;
@@ -228,12 +315,76 @@ export class ProductStore {
     if (!product || product.archivedAt === null) return false;
     product.archivedAt = null;
     this._products.set(id, product);
+    this._addToIndexes(product);
     return true;
+  }
+
+  createBulk(productsData) {
+    if (!Array.isArray(productsData) || productsData.length === 0) {
+      const error = new Error('products must be a non-empty array');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const allErrors = [];
+    const skusInBatch = new Set();
+
+    for (let i = 0; i < productsData.length; i++) {
+      const data = productsData[i];
+      const errors = validateProduct(data);
+      if (errors.length > 0) {
+        allErrors.push({ index: i, errors });
+      }
+
+      const sku = data.sku?.trim();
+      if (sku) {
+        if (skusInBatch.has(sku)) {
+          allErrors.push({ index: i, errors: [`duplicate SKU in batch: ${sku}`] });
+        }
+        skusInBatch.add(sku);
+        if (this._skuIndex.has(sku)) {
+          allErrors.push({ index: i, errors: [`SKU already exists: ${sku}`] });
+        }
+      }
+    }
+
+    if (allErrors.length > 0) {
+      const error = new Error('Validation failed');
+      error.statusCode = 400;
+      error.details = allErrors.map(e => `Product at index ${e.index}: ${e.errors.join(', ')}`);
+      throw error;
+    }
+
+    const createdProducts = [];
+    for (const data of productsData) {
+      const sku = data.sku.trim();
+      const product = {
+        id: uuidv4(),
+        name: data.name.trim(),
+        sku,
+        description: (data.description && typeof data.description === 'string') ? data.description.trim() : '',
+        category: data.category !== undefined ? data.category : DEFAULT_CATEGORY,
+        price: data.price,
+        stock: data.stock !== undefined ? data.stock : 0,
+        status: data.status !== undefined ? data.status : DEFAULT_STATUS,
+        createdAt: new Date(),
+        archivedAt: null
+      };
+
+      this._products.set(product.id, product);
+      this._skuIndex.set(product.sku, product.id);
+      this._addToIndexes(product);
+      createdProducts.push(toPublicProduct(product));
+    }
+
+    return createdProducts;
   }
 
   clear() {
     this._products.clear();
     this._skuIndex.clear();
+    this._categoryIndex.clear();
+    this._statusIndex.clear();
   }
 
   get size() {
