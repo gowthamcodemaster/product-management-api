@@ -1,13 +1,36 @@
-import { ProductStore, parseFilters } from '../models/ProductStore.js';
-import { catchAsync } from '../middleware/catchAsync.js';
+/**
+ * Product Controller
+ * Handles all product-related HTTP request logic for the Product Management API.
+ * Each handler is wrapped with catchAsync for consistent error handling.
+ * @module controllers/productController
+ */
+import { ProductStore, parseFilters } from "../models/ProductStore.js";
+import { catchAsync } from "../middleware/catchAsync.js";
 
+/** In-memory product store instance (shared across handlers) */
 export const store = new ProductStore();
 
 /** Allowed fields for product creation */
-const CREATE_FIELDS = ['name', 'sku', 'description', 'category', 'price', 'stock', 'status'];
+const CREATE_FIELDS = [
+  "name",
+  "sku",
+  "description",
+  "category",
+  "price",
+  "stock",
+  "status",
+];
 
 /** Allowed fields for product update (same as create, but all optional) */
-const UPDATE_FIELDS = ['name', 'sku', 'description', 'category', 'price', 'stock', 'status'];
+const UPDATE_FIELDS = [
+  "name",
+  "sku",
+  "description",
+  "category",
+  "price",
+  "stock",
+  "status",
+];
 
 /**
  * Creates a standardized API response envelope.
@@ -47,10 +70,12 @@ const getProductById = catchAsync(async (req, res) => {
   const product = store.findById(id);
 
   if (!product) {
-    return res.status(404).json(createResponse(false, null, {
-      message: 'Product not found',
-      code: 'NOT_FOUND'
-    }));
+    return res.status(404).json(
+      createResponse(false, null, {
+        message: "Product not found",
+        code: "NOT_FOUND",
+      }),
+    );
   }
 
   res.json(createResponse(true, product));
@@ -64,7 +89,9 @@ const getProductById = catchAsync(async (req, res) => {
  */
 const createProductHandler = catchAsync(async (req, res) => {
   const input = Object.fromEntries(
-    CREATE_FIELDS.map((key) => [key, req.body[key]]).filter(([, value]) => value !== undefined)
+    CREATE_FIELDS.map((key) => [key, req.body[key]]).filter(
+      ([, value]) => value !== undefined,
+    ),
   );
   const product = store.create(input);
   res.status(201).json(createResponse(true, product));
@@ -79,7 +106,14 @@ const createProductHandler = catchAsync(async (req, res) => {
 const createBulkHandler = catchAsync(async (req, res) => {
   const { products } = req.body;
   const createdProducts = store.createBulk(products);
-  res.status(201).json(createResponse(true, { created: createdProducts.length, products: createdProducts }));
+  res
+    .status(201)
+    .json(
+      createResponse(true, {
+        created: createdProducts.length,
+        products: createdProducts,
+      }),
+    );
 });
 
 /**
@@ -91,15 +125,19 @@ const createBulkHandler = catchAsync(async (req, res) => {
 const updateProductHandler = catchAsync(async (req, res) => {
   const { id } = req.params;
   const input = Object.fromEntries(
-    UPDATE_FIELDS.map((key) => [key, req.body[key]]).filter(([, value]) => value !== undefined)
+    UPDATE_FIELDS.map((key) => [key, req.body[key]]).filter(
+      ([, value]) => value !== undefined,
+    ),
   );
   const product = store.update(id, input);
 
   if (!product) {
-    return res.status(404).json(createResponse(false, null, {
-      message: 'Product not found',
-      code: 'NOT_FOUND'
-    }));
+    return res.status(404).json(
+      createResponse(false, null, {
+        message: "Product not found",
+        code: "NOT_FOUND",
+      }),
+    );
   }
 
   res.json(createResponse(true, product));
@@ -116,13 +154,15 @@ const deleteProductHandler = catchAsync(async (req, res) => {
   const deleted = store.delete(id);
 
   if (!deleted) {
-    return res.status(404).json(createResponse(false, null, {
-      message: 'Product not found',
-      code: 'NOT_FOUND'
-    }));
+    return res.status(404).json(
+      createResponse(false, null, {
+        message: "Product not found",
+        code: "NOT_FOUND",
+      }),
+    );
   }
 
-  res.json(createResponse(true, { message: 'Product deleted successfully' }));
+  res.json(createResponse(true, { message: "Product deleted successfully" }));
 });
 
 /**
@@ -136,13 +176,15 @@ const restoreProductHandler = catchAsync(async (req, res) => {
   const restored = store.restore(id);
 
   if (!restored) {
-    return res.status(404).json(createResponse(false, null, {
-      message: 'Product not found or not archived',
-      code: 'NOT_FOUND'
-    }));
+    return res.status(404).json(
+      createResponse(false, null, {
+        message: "Product not found or not archived",
+        code: "NOT_FOUND",
+      }),
+    );
   }
 
-  res.json(createResponse(true, { message: 'Product restored successfully' }));
+  res.json(createResponse(true, { message: "Product restored successfully" }));
 });
 
 export {
@@ -152,5 +194,5 @@ export {
   createBulkHandler,
   updateProductHandler,
   deleteProductHandler,
-  restoreProductHandler
+  restoreProductHandler,
 };
